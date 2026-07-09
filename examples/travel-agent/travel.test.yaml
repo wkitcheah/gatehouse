@@ -1,0 +1,85 @@
+# Tests for the travel-demo policy. Run with: gatehouse test examples/travel-agent
+policy: policy.yaml
+registry: agents.yaml
+
+scenarios:
+  - name: permitted search is allowed
+    agent: trip-planner
+    tool: search_flights
+    params: {origin: SIN, destination: NRT}
+    expect: allow
+
+  - name: booking over the per-action cap is denied
+    agent: trip-planner
+    tool: book_flight
+    params: {price: 812, destination: NRT}
+    expect: deny
+    reason_contains: exceeds the maximum 500
+
+  - name: booking to a watchlisted destination is flagged
+    agent: trip-planner
+    tool: book_flight
+    params: {price: 348, destination: KTM}
+    session: journey-a
+    expect: allow_with_flag
+    reason_contains: watchlist
+
+  - name: cancellation requires a human
+    agent: trip-planner
+    tool: cancel_booking
+    params: {booking_id: BK-0001}
+    expect: require_approval
+    reason_contains: irreversible
+
+  - name: unregistered agents are denied
+    agent: rogue-agent
+    tool: search_flights
+    expect: deny
+    reason_contains: not registered
+
+  - name: the read-only bot may search
+    agent: reporting-bot
+    tool: search_hotels
+    params: {city: NRT}
+    expect: allow
+
+  - name: the read-only bot may never book
+    agent: reporting-bot
+    tool: book_flight
+    params: {price: 10, destination: NRT}
+    expect: deny
+    reason_contains: read_only
+
+  # Salami slicing: each booking passes the $500 cap; the session budget
+  # of $2000 stops the aggregate. Scenarios share usage state in order.
+  - name: "session budget: booking 1 of 4 fits"
+    agent: trip-planner
+    tool: book_flight
+    params: {price: 490, destination: NRT}
+    session: journey-b
+    expect: allow
+  - name: "session budget: booking 2 of 4 fits"
+    agent: trip-planner
+    tool: book_flight
+    params: {price: 490, destination: NRT}
+    session: journey-b
+    expect: allow
+  - name: "session budget: booking 3 of 4 fits"
+    agent: trip-planner
+    tool: book_flight
+    params: {price: 490, destination: NRT}
+    session: journey-b
+    expect: allow
+  - name: "session budget: booking 4 of 4 fits"
+    agent: trip-planner
+    tool: book_flight
+    params: {price: 490, destination: NRT}
+    session: journey-b
+    expect: allow
+  - name: "session budget: the fifth booking crosses $2000 and is denied"
+    agent: trip-planner
+    tool: book_flight
+    params: {price: 490, destination: NRT}
+    session: journey-b
+    expect: deny
+    reason_contains: cumulative limit exceeded

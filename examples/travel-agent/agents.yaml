@@ -1,0 +1,14 @@
+# Agent registry for the travel demo. Unregistered agents are denied.
+agents:
+  - id: trip-planner
+    owner: demo-ops@example.test
+    tier: governed
+    allowed_tools: [search_flights, search_hotels, book_flight, book_hotel, cancel_booking]
+    credentials: TRAVEL_API_KEY
+    description: Books fictional trips through the mock travel tools.
+
+  - id: reporting-bot
+    owner: demo-analytics@example.test
+    tier: read_only
+    allowed_tools: ["*"]
+    description: Reads travel data for reports; may never mutate anything.

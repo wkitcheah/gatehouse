@@ -17,3 +17,5 @@ build/
 .ruff_cache/
 .coverage
 node_modules/
+gatehouse-audit.jsonl
+gatehouse-approvals/

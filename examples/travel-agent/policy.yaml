@@ -1,0 +1,44 @@
+# Policy for the fictional travel-booking demo.
+# Posture: deny by default; explicit allow; every disposition explainable.
+version: 1
+name: travel-demo
+
+tools:
+  search_flights: {mutating: false}
+  search_hotels: {mutating: false}
+  book_flight: {mutating: true}
+  book_hotel: {mutating: true}
+  cancel_booking: {mutating: true}
+
+rules:
+  - id: allow-search
+    description: Read-only lookups are always fine.
+    agents: [trip-planner]
+    tools: [search_flights, search_hotels]
+    disposition: allow
+
+  - id: book-within-budget
+    description: Bookings are allowed up to $500 per action and $2000 per session.
+    agents: [trip-planner]
+    tools: [book_flight, book_hotel]
+    disposition: allow
+    params:
+      price: {max: 500}
+    limits:
+      - {cumulative: price, max: 2000, per: session}
+
+  - id: flag-watchlist-destinations
+    description: Bookings to watchlisted destinations proceed but are marked for review.
+    agents: [trip-planner]
+    tools: [book_flight]
+    disposition: allow_with_flag
+    where:
+      destination: {allowed: [KTM, TIA]}
+    reason: destination is on the review watchlist
+
+  - id: cancellations-need-a-human
+    description: Cancellations are irreversible for the customer; a person signs off.
+    agents: [trip-planner]
+    tools: [cancel_booking]
+    disposition: require_approval
+    reason: cancellations are irreversible and need a human decision
