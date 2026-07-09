@@ -1,5 +1,7 @@
 # Gatehouse
 
+[![CI](https://github.com/waikit/gatehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/waikit/gatehouse/actions/workflows/ci.yml)
+
 **A runtime policy gate for AI agents.**
 
 Gatehouse sits between an AI agent and its tools. Every action the agent
