@@ -15,16 +15,19 @@ from gatehouse.policy import (
     TimeWindow,
     ToolSpec,
 )
+from gatehouse.registry import AgentSpec, Registry
 
 __version__ = "0.1.0.dev0"
 
 __all__ = [
+    "AgentSpec",
     "AutonomyTier",
     "Disposition",
     "Evaluation",
     "ParamConstraint",
     "Policy",
     "PolicyEngine",
+    "Registry",
     "Rule",
     "TimeWindow",
     "ToolSpec",
