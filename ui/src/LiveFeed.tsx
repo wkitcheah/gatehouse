@@ -6,7 +6,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <dt className="text-[11px] uppercase tracking-wider text-ink-faint">{label}</dt>
-      <dd className="font-mono text-xs text-ink-muted break-all">{value}</dd>
+      <dd className="font-mono text-xs text-ink-muted break-words">{value}</dd>
     </div>
   );
 }
