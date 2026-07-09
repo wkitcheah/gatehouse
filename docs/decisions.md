@@ -60,6 +60,29 @@ constraint counts as breached and the rule's `on_breach` disposition applies
 constraint as satisfied would let an agent bypass a price cap by simply not
 mentioning the price.
 
+## 2026-07-09 — `where` selects, `params` enforces
+
+Parameter clauses on a rule do two different jobs, and conflating them
+produces wrong dispositions. Enforcing a price cap means "this rule covers
+the call, and the call must obey the limit" — a violation is a breach.
+Flagging a watchlist destination means "this rule covers *only* calls to
+those destinations" — a booking elsewhere is not a breach, it is simply none
+of this rule's business.
+
+The first draft of the engine had only enforcement (`params`), which made the
+watchlist rule deny every ordinary booking: the destination allowlist was
+read as a constraint and "not on the watchlist" counted as a breach. Rules
+now carry both clauses. `where` decides whether the rule applies (a failed or
+uncheckable predicate means the rule stays silent); `params` is enforced once
+it does (a failed or uncheckable constraint triggers `on_breach`).
+
+The asymmetry around missing parameters is deliberate. In `params`, a missing
+parameter is a breach — otherwise omitting the price would bypass the price
+cap. In `where`, a missing parameter means "not selected", which is safe
+precisely because `where` never grants relief from anything: whatever the
+call falls through to (another rule, the tier default, deny-by-default) still
+applies. Limits therefore always go in `params`; `where` only narrows scope.
+
 ## 2026-07-09 — Stateful conditions deferred
 
 Rate limits and cumulative per-session limits are part of the policy design

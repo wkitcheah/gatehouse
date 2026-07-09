@@ -167,10 +167,20 @@ class TimeWindow(BaseModel):
 class Rule(BaseModel):
     """One declarative rule: who may do what, under which constraints.
 
-    ``agents`` and ``tools`` accept exact names or ``"*"``. When the rule
-    matches but a parameter constraint is breached, the ``on_breach``
-    disposition applies instead of ``disposition`` — deny unless the rule
-    says otherwise.
+    ``agents`` and ``tools`` accept exact names or ``"*"``. Parameter clauses
+    play two distinct roles:
+
+    - ``where`` *selects*: the rule applies only to calls whose parameters
+      satisfy every predicate. A call that doesn't (or omits the parameter)
+      simply isn't covered by this rule — no breach, no disposition.
+    - ``params`` *enforces*: once the rule applies, every constraint must
+      hold. A breach — including a missing or untypable parameter — replaces
+      the rule's disposition with ``on_breach`` (deny unless the rule
+      escalates instead).
+
+    Never use ``where`` to enforce a limit: an agent escapes a ``where``
+    clause by omitting the parameter, which is exactly why enforcement
+    belongs in ``params``.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -180,6 +190,7 @@ class Rule(BaseModel):
     agents: list[str] = Field(default_factory=lambda: [WILDCARD])
     tools: list[str] = Field(default_factory=lambda: [WILDCARD])
     disposition: Disposition
+    where: dict[str, ParamConstraint] = Field(default_factory=dict)
     params: dict[str, ParamConstraint] = Field(default_factory=dict)
     when: TimeWindow | None = None
     on_breach: Disposition = Disposition.DENY
@@ -187,13 +198,17 @@ class Rule(BaseModel):
         default=None, description="Custom reason string reported when the rule decides."
     )
 
-    def matches(self, agent_id: str, tool: str, now: datetime) -> bool:
-        """Whether this rule covers the given agent and tool at ``now``."""
+    def matches(self, agent_id: str, tool: str, params: dict[str, Any], now: datetime) -> bool:
+        """Whether this rule covers the given call at ``now``."""
         if WILDCARD not in self.agents and agent_id not in self.agents:
             return False
         if WILDCARD not in self.tools and tool not in self.tools:
             return False
-        return self.when is None or self.when.contains(now)
+        if self.when is not None and not self.when.contains(now):
+            return False
+        return all(
+            constraint.check(name, params) is None for name, constraint in self.where.items()
+        )
 
 
 class ToolSpec(BaseModel):
@@ -310,7 +325,7 @@ class PolicyEngine:
         now = now or datetime.now(UTC)
         mutating = self.policy.tools.get(tool, ToolSpec()).mutating
 
-        matched = [rule for rule in self.policy.rules if rule.matches(agent_id, tool, now)]
+        matched = [rule for rule in self.policy.rules if rule.matches(agent_id, tool, params, now)]
         candidates: list[tuple[Disposition, str]] = []
         for rule in matched:
             breach = next(

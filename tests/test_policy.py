@@ -134,6 +134,57 @@ class TestParamConstraints:
             ParamConstraint(pattern="([unclosed")
 
 
+class TestWhereClauses:
+    """`where` selects which calls a rule covers; `params` enforces limits."""
+
+    def test_rule_applies_when_predicate_holds(self) -> None:
+        rule = allow_rule(
+            "flag-watchlist",
+            disposition=Disposition.ALLOW_WITH_FLAG,
+            where={"destination": ParamConstraint(allowed=["KTM"])},
+        )
+        engine = make_engine([rule])
+        evaluation = engine.evaluate("a", "book_flight", {"destination": "KTM"})
+        assert evaluation.disposition is Disposition.ALLOW_WITH_FLAG
+
+    def test_rule_is_inert_when_predicate_fails(self) -> None:
+        rule = allow_rule(where={"destination": ParamConstraint(allowed=["KTM"])})
+        engine = make_engine([rule])
+        evaluation = engine.evaluate("a", "book_flight", {"destination": "SIN"})
+        assert evaluation.disposition is Disposition.DENY
+        assert evaluation.matched_rules == []
+
+    def test_omitted_parameter_means_not_selected_not_breached(self) -> None:
+        rule = allow_rule(where={"destination": ParamConstraint(allowed=["KTM"])})
+        engine = make_engine([rule])
+        evaluation = engine.evaluate("a", "book_flight", {})
+        assert evaluation.disposition is Disposition.DENY
+        assert "deny by default" in evaluation.reason
+
+    def test_watchlist_scenario_composes_with_enforced_budget(self) -> None:
+        budget = allow_rule(
+            "book-within-budget",
+            tools=["book_flight"],
+            params={"price": ParamConstraint(max=500)},
+        )
+        watchlist = allow_rule(
+            "flag-watchlist",
+            tools=["book_flight"],
+            disposition=Disposition.ALLOW_WITH_FLAG,
+            where={"destination": ParamConstraint(allowed=["KTM"])},
+        )
+        engine = make_engine([budget, watchlist])
+
+        ordinary = engine.evaluate("a", "book_flight", {"price": 450, "destination": "SIN"})
+        assert ordinary.disposition is Disposition.ALLOW
+
+        flagged = engine.evaluate("a", "book_flight", {"price": 450, "destination": "KTM"})
+        assert flagged.disposition is Disposition.ALLOW_WITH_FLAG
+
+        over_budget = engine.evaluate("a", "book_flight", {"price": 812, "destination": "KTM"})
+        assert over_budget.disposition is Disposition.DENY
+
+
 class TestPrecedence:
     def test_deny_beats_allow_when_both_match(self) -> None:
         engine = make_engine(
