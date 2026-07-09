@@ -10,6 +10,8 @@ from gatehouse.dispositions import Disposition, Evaluation, most_restrictive
 from gatehouse.gate import Gate
 from gatehouse.policy import (
     AutonomyTier,
+    Limit,
+    LimitScope,
     ParamConstraint,
     Policy,
     PolicyEngine,
@@ -18,6 +20,7 @@ from gatehouse.policy import (
     ToolSpec,
 )
 from gatehouse.registry import AgentSpec, Registry
+from gatehouse.usage import UsageEvent, UsageTracker
 
 __version__ = "0.1.0.dev0"
 
@@ -30,6 +33,8 @@ __all__ = [
     "Disposition",
     "Evaluation",
     "Gate",
+    "Limit",
+    "LimitScope",
     "ParamConstraint",
     "Policy",
     "PolicyEngine",
@@ -37,6 +42,8 @@ __all__ = [
     "Rule",
     "TimeWindow",
     "ToolSpec",
+    "UsageEvent",
+    "UsageTracker",
     "digest_params",
     "most_restrictive",
 ]

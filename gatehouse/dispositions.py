@@ -76,6 +76,11 @@ class Evaluation(BaseModel):
     tool: str
     matched_rules: list[str] = Field(default_factory=list)
     tier: str | None = None
+    session_id: str | None = None
+    limit_contributions: dict[str, float] = Field(
+        default_factory=dict,
+        description="Numeric parameter values counted by cumulative limits, for usage accounting.",
+    )
     policy_version: str | None = None
     policy_digest: str | None = None
     evaluated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

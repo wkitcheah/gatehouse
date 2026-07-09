@@ -49,6 +49,12 @@ class AuditRecord(BaseModel):
     reason: str
     matched_rules: list[str] = Field(default_factory=list)
     tier: str | None = None
+    session_id: str | None = None
+    limit_contributions: dict[str, float] = Field(
+        default_factory=dict,
+        description="Numeric parameter values counted by cumulative limits — the only "
+        "parameter values the log stores, because policy examined them.",
+    )
     policy_version: str | None = None
     policy_digest: str | None = None
     latency_ms: float
@@ -71,6 +77,8 @@ class AuditRecord(BaseModel):
             reason=evaluation.reason,
             matched_rules=evaluation.matched_rules,
             tier=evaluation.tier,
+            session_id=evaluation.session_id,
+            limit_contributions=evaluation.limit_contributions,
             policy_version=evaluation.policy_version,
             policy_digest=evaluation.policy_digest,
             latency_ms=latency_ms,

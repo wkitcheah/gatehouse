@@ -166,4 +166,40 @@ output, and clock-scoped limits still bound the total regardless.
 Rate limits and cumulative per-session limits are part of the policy design
 but need shared state between evaluations; they land together with the audit
 log rather than being bolted onto the stateless engine. Time windows are
-stateless and are already in.
+stateless and are already in. *(Landed later the same day — see below.)*
+
+## 2026-07-09 — Limit semantics: what counts, when it resets, what breach means
+
+Limits attach to rules (`limits:` alongside `params:`) and come in two
+kinds: `max_calls` (rate — the runaway loop) and `cumulative` over a named
+numeric parameter (budget — the salami slicer whose every action passes the
+per-action cap). Each limit declares its own scope: `minute`/`hour`/`day`
+are rolling windows measured back from the moment of evaluation — not
+calendar buckets, so a burst cannot slip through a boundary — and `session`
+scopes to the caller-supplied id and never expires. Clock scopes count
+across sessions; they are the backstop that binds even when session
+plumbing is wrong.
+
+What consumes a limit: any evaluation that was not denied. A denied attempt
+changed nothing in the world, so it costs nothing — an agent cannot exhaust
+its own budget with rejected calls. `require_approval` and
+`allow_with_flag` do count: at evaluation time they may proceed, and
+counting them is the conservative direction. Exceeding a limit triggers the
+rule's `on_breach`, the same escape used by parameter constraints, and a
+missing or non-numeric counted parameter is a breach for the same reason as
+ever: a limit you cannot check is not a limit.
+
+Calls without a session id all land in one unending per-agent bucket.
+Missing plumbing therefore tightens session limits — the budget accumulates
+forever and never resets — rather than loosening them.
+
+The gate rebuilds its counters from the audit log on startup. To make that
+possible, each audit record carries the numeric values that cumulative
+limits examined (`limit_contributions`) — the only parameter values the log
+stores, consistent with the digest decision: policy examined them, so the
+reason they appear is the same reason a breached price appears in a reason
+string. One nuance accepted: replay counts past events toward current rule
+ids, so usage recorded under an older policy version still binds rules
+that kept their id. That is the desired behaviour — renaming a rule to
+reset its budget should not work quietly, and the audit trail shows the
+policy digest either way.

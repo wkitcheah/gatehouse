@@ -17,7 +17,7 @@ the caller enforces it.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 
@@ -25,15 +25,22 @@ from gatehouse.audit import AuditLog, AuditRecord
 from gatehouse.dispositions import Disposition, Evaluation
 from gatehouse.policy import PolicyEngine
 from gatehouse.registry import Registry
+from gatehouse.usage import UsageTracker
 
 
 class Gate:
-    """Evaluates proposed actions for registered agents and audits every one."""
+    """Evaluates proposed actions for registered agents and audits every one.
+
+    The gate is the stateful shell around the stateless engine: it keeps the
+    usage counters behind rate and cumulative limits, rebuilt from the audit
+    log on startup so a restart never resets an agent's budget.
+    """
 
     def __init__(self, registry: Registry, engine: PolicyEngine, audit_log: AuditLog) -> None:
         self.registry = registry
         self.engine = engine
         self.audit_log = audit_log
+        self.usage = UsageTracker.replay(audit_log)
 
     def evaluate(
         self,
@@ -41,10 +48,18 @@ class Gate:
         tool: str,
         params: dict[str, Any] | None = None,
         *,
+        session_id: str | None = None,
         now: datetime | None = None,
     ) -> Evaluation:
-        """Evaluate one proposed action; the result is always audited."""
+        """Evaluate one proposed action; the result is always audited.
+
+        ``session_id`` is the caller's correlation id for one job or user
+        journey; session-scoped limits accumulate within it. Calls without
+        one all share a single unending bucket per agent — missing plumbing
+        tightens limits, never loosens them.
+        """
         params = params or {}
+        now = now or datetime.now(UTC)
         started = perf_counter()
 
         agent = self.registry.get(agent_id)
@@ -53,6 +68,8 @@ class Gate:
                 agent_id,
                 tool,
                 reason=f"agent '{agent_id}' is not registered (unregistered agents are denied)",
+                session_id=session_id,
+                now=now,
             )
         elif not agent.permits(tool):
             evaluation = self._registry_deny(
@@ -63,10 +80,21 @@ class Gate:
                     f"(granted: {agent.allowed_tools or 'none'})"
                 ),
                 tier=agent.tier.value,
+                session_id=session_id,
+                now=now,
             )
         else:
-            evaluation = self.engine.evaluate(agent_id, tool, params, tier=agent.tier, now=now)
+            evaluation = self.engine.evaluate(
+                agent_id,
+                tool,
+                params,
+                tier=agent.tier,
+                session_id=session_id,
+                usage=self.usage,
+                now=now,
+            )
 
+        self.usage.record_evaluation(evaluation)
         latency_ms = (perf_counter() - started) * 1000
         self.audit_log.write(
             AuditRecord.from_evaluation(evaluation, params=params, latency_ms=latency_ms)
@@ -74,7 +102,14 @@ class Gate:
         return evaluation
 
     def _registry_deny(
-        self, agent_id: str, tool: str, *, reason: str, tier: str | None = None
+        self,
+        agent_id: str,
+        tool: str,
+        *,
+        reason: str,
+        session_id: str | None,
+        now: datetime,
+        tier: str | None = None,
     ) -> Evaluation:
         # Registry denials never reach the policy engine, but the policy in
         # force is still recorded so the audit trail stays fully attributable.
@@ -84,6 +119,8 @@ class Gate:
             agent_id=agent_id,
             tool=tool,
             tier=tier,
+            session_id=session_id,
             policy_version=self.engine.policy.version,
             policy_digest=self.engine.digest,
+            evaluated_at=now,
         )

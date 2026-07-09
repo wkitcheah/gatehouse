@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
@@ -164,6 +164,132 @@ class TimeWindow(BaseModel):
         return now >= self.start or now <= self.end
 
 
+class LimitScope(StrEnum):
+    """How far back a limit looks when counting prior usage.
+
+    Clock scopes are rolling windows measured back from the moment of
+    evaluation, not calendar buckets — "the last hour", not "since the top
+    of the hour" — so a burst can never slip through a bucket boundary.
+    ``session`` scopes to the caller-supplied session id and never expires.
+    """
+
+    MINUTE = "minute"
+    HOUR = "hour"
+    DAY = "day"
+    SESSION = "session"
+
+    @property
+    def window(self) -> timedelta | None:
+        """The rolling look-back window; None means session-scoped."""
+        return _SCOPE_WINDOWS[self]
+
+    def describe(self) -> str:
+        return "in this session" if self is LimitScope.SESSION else f"in the last {self.value}"
+
+
+_SCOPE_WINDOWS: dict[LimitScope, timedelta | None] = {
+    LimitScope.MINUTE: timedelta(minutes=1),
+    LimitScope.HOUR: timedelta(hours=1),
+    LimitScope.DAY: timedelta(days=1),
+    LimitScope.SESSION: None,
+}
+
+
+class Limit(BaseModel):
+    """A bound on aggregate behaviour, where per-action rules are blind.
+
+    Exactly one kind per limit: ``max_calls`` caps how often the rule's
+    action may happen within the scope (the runaway loop); ``cumulative``
+    names a numeric parameter whose sum within the scope may not exceed
+    ``max`` (the salami slicer — fifty bookings each under the per-action
+    price cap). Only actions that could proceed consume a limit; denied
+    attempts cost nothing.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_calls: int | None = Field(default=None, gt=0)
+    cumulative: str | None = Field(
+        default=None, description="Parameter whose values are summed within the scope."
+    )
+    max: float | None = Field(
+        default=None, description="Ceiling on the cumulative sum; requires 'cumulative'."
+    )
+    per: LimitScope
+
+    @model_validator(mode="after")
+    def _exactly_one_kind(self) -> Limit:
+        if (self.max_calls is None) == (self.cumulative is None):
+            raise ValueError("a limit is either 'max_calls' or 'cumulative', exactly one")
+        if self.cumulative is not None and self.max is None:
+            raise ValueError("a cumulative limit needs 'max'")
+        if self.max_calls is not None and self.max is not None:
+            raise ValueError("'max' belongs to cumulative limits; rate limits use 'max_calls'")
+        return self
+
+
+class UsageView(Protocol):
+    """Read-only view of prior usage, supplied by whoever keeps state.
+
+    The engine stays stateless: instead of remembering the past it asks
+    this view about it, and answers as a pure function of policy, call,
+    clock, and view. The gate passes its usage tracker; standalone
+    evaluation defaults to zero usage, so limits only bind where someone
+    actually keeps state.
+    """
+
+    def calls(
+        self,
+        agent_id: str,
+        rule_id: str,
+        scope: LimitScope,
+        session_id: str | None,
+        now: datetime,
+    ) -> int:
+        """How many prior calls matched this rule within the scope."""
+        ...
+
+    def total(
+        self,
+        param: str,
+        agent_id: str,
+        rule_id: str,
+        scope: LimitScope,
+        session_id: str | None,
+        now: datetime,
+    ) -> float:
+        """The sum of ``param`` over prior calls matching this rule within the scope."""
+        ...
+
+
+class _ZeroUsage:
+    """The empty past: used when no usage state is supplied."""
+
+    def calls(
+        self,
+        agent_id: str,
+        rule_id: str,
+        scope: LimitScope,
+        session_id: str | None,
+        now: datetime,
+    ) -> int:
+        return 0
+
+    def total(
+        self,
+        param: str,
+        agent_id: str,
+        rule_id: str,
+        scope: LimitScope,
+        session_id: str | None,
+        now: datetime,
+    ) -> float:
+        return 0.0
+
+
+_ZERO_USAGE = _ZeroUsage()
+
+
 class Rule(BaseModel):
     """One declarative rule: who may do what, under which constraints.
 
@@ -192,6 +318,7 @@ class Rule(BaseModel):
     disposition: Disposition
     where: dict[str, ParamConstraint] = Field(default_factory=dict)
     params: dict[str, ParamConstraint] = Field(default_factory=dict)
+    limits: list[Limit] = Field(default_factory=list)
     when: TimeWindow | None = None
     on_breach: Disposition = Disposition.DENY
     reason: str | None = Field(
@@ -313,29 +440,27 @@ class PolicyEngine:
         params: dict[str, Any] | None = None,
         *,
         tier: AutonomyTier | None = None,
+        session_id: str | None = None,
+        usage: UsageView | None = None,
         now: datetime | None = None,
     ) -> Evaluation:
         """Evaluate one proposed action and return the binding disposition.
 
         ``tier`` is the acting agent's autonomy tier, when known; the agent
-        registry supplies it in normal operation. ``now`` exists so tests and
-        replays can pin the clock.
+        registry supplies it in normal operation. ``session_id`` scopes
+        session limits and ``usage`` answers questions about prior activity;
+        the gate supplies both. ``now`` exists so tests and replays can pin
+        the clock.
         """
         params = params or {}
         now = now or datetime.now(UTC)
+        usage = usage if usage is not None else _ZERO_USAGE
         mutating = self.policy.tools.get(tool, ToolSpec()).mutating
 
         matched = [rule for rule in self.policy.rules if rule.matches(agent_id, tool, params, now)]
         candidates: list[tuple[Disposition, str]] = []
         for rule in matched:
-            breach = next(
-                (
-                    breach
-                    for name, constraint in rule.params.items()
-                    if (breach := constraint.check(name, params)) is not None
-                ),
-                None,
-            )
+            breach = self._first_breach(rule, agent_id, params, session_id, usage, now)
             if breach is not None:
                 candidates.append((rule.on_breach, f"rule '{rule.id}': {breach}"))
             else:
@@ -367,6 +492,85 @@ class PolicyEngine:
             tool=tool,
             matched_rules=[rule.id for rule in matched],
             tier=tier.value if tier is not None else None,
+            session_id=session_id,
+            limit_contributions=self._limit_contributions(matched, params),
             policy_version=self.policy.version,
             policy_digest=self.digest,
+            evaluated_at=now,
         )
+
+    def _first_breach(
+        self,
+        rule: Rule,
+        agent_id: str,
+        params: dict[str, Any],
+        session_id: str | None,
+        usage: UsageView,
+        now: datetime,
+    ) -> str | None:
+        """The first breached constraint or limit on a matched rule, if any."""
+        for name, constraint in rule.params.items():
+            breach = constraint.check(name, params)
+            if breach is not None:
+                return breach
+        for limit in rule.limits:
+            breach = self._check_limit(rule, limit, agent_id, params, session_id, usage, now)
+            if breach is not None:
+                return breach
+        return None
+
+    def _check_limit(
+        self,
+        rule: Rule,
+        limit: Limit,
+        agent_id: str,
+        params: dict[str, Any],
+        session_id: str | None,
+        usage: UsageView,
+        now: datetime,
+    ) -> str | None:
+        """Whether this call would take the rule's usage past the limit."""
+        if limit.max_calls is not None:
+            prior = usage.calls(agent_id, rule.id, limit.per, session_id, now)
+            if prior + 1 > limit.max_calls:
+                return (
+                    f"rate limit exceeded: {prior} calls already made "
+                    f"{limit.per.describe()} (max {limit.max_calls})"
+                )
+            return None
+        if limit.cumulative is None or limit.max is None:  # pragma: no cover - validator holds
+            return None
+        param = limit.cumulative
+        if param not in params:
+            return f"parameter '{param}' is counted by a cumulative limit but missing from the call"
+        value = params[param]
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return (
+                f"parameter '{param}' must be numeric for a cumulative limit, "
+                f"got {type(value).__name__}"
+            )
+        prior_total = usage.total(param, agent_id, rule.id, limit.per, session_id, now)
+        if prior_total + value > limit.max:
+            return (
+                f"cumulative limit exceeded: {param} already totals {prior_total} "
+                f"{limit.per.describe()}; adding {value} exceeds the maximum {limit.max}"
+            )
+        return None
+
+    @staticmethod
+    def _limit_contributions(matched: list[Rule], params: dict[str, Any]) -> dict[str, float]:
+        """Numeric values of parameters that cumulative limits count.
+
+        Recorded on the evaluation (and audited) so usage can be rebuilt
+        after a restart. Only parameters policy actually examined appear.
+        """
+        contributions: dict[str, float] = {}
+        for rule in matched:
+            for limit in rule.limits:
+                if limit.cumulative is None:
+                    continue
+                value = params.get(limit.cumulative)
+                if isinstance(value, bool) or not isinstance(value, int | float):
+                    continue
+                contributions[limit.cumulative] = float(value)
+        return contributions
