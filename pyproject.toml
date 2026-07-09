@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "gatehouse-ai"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "A runtime policy gate for AI agents: every tool call is evaluated against declarative policy before it executes."
 readme = "README.md"
 requires-python = ">=3.11"

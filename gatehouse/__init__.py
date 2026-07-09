@@ -27,7 +27,7 @@ from gatehouse.policy import (
 from gatehouse.registry import AgentSpec, Registry
 from gatehouse.usage import UsageEvent, UsageTracker
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 __all__ = [
     "AgentSpec",
