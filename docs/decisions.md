@@ -83,6 +83,33 @@ precisely because `where` never grants relief from anything: whatever the
 call falls through to (another rule, the tier default, deny-by-default) still
 applies. Limits therefore always go in `params`; `where` only narrows scope.
 
+## 2026-07-09 — Identity precedes authority
+
+The gate checks the registry before the policy engine, and a registry
+failure short-circuits: an unregistered agent is denied without policy ever
+being consulted, and so is a registered agent calling a tool outside its
+`allowed_tools` grant. The registry answers "who are you and what may you
+touch at all"; policy answers "under what conditions". Keeping the two
+checks in that order means no policy rule — however broad — can grant
+anything to an actor identity hasn't admitted. Registry grants default to
+*no tools*: an agent's reach is declared at registration, not inherited.
+
+Registry denials still record the policy version and digest in force at the
+time. They carry no matched rules and their reason names the registry, so
+the audit trail distinguishes "identity refused you" from "policy refused
+you" while staying fully attributable either way.
+
+## 2026-07-09 — The audit log stores a parameter digest, not parameters
+
+Call parameters can contain anything an agent chooses to put in them —
+personal data, tokens, entire documents. Logging them verbatim would make
+the audit trail the most sensitive file on the machine. Each record instead
+stores a SHA-256 digest of the canonical JSON rendering of the parameters:
+identical calls are correlatable and a disputed call can be verified against
+claimed parameters, but the log itself discloses nothing. The human-readable
+context lives in the reason string, which quotes only the specific values
+policy examined (a breached price, a rejected destination).
+
 ## 2026-07-09 — Stateful conditions deferred
 
 Rate limits and cumulative per-session limits are part of the policy design

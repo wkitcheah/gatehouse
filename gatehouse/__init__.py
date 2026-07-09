@@ -7,6 +7,7 @@ require_approval, or allow_with_flag.
 
 from gatehouse.audit import AuditLog, AuditRecord, AuditStats, digest_params
 from gatehouse.dispositions import Disposition, Evaluation, most_restrictive
+from gatehouse.gate import Gate
 from gatehouse.policy import (
     AutonomyTier,
     ParamConstraint,
@@ -28,6 +29,7 @@ __all__ = [
     "AutonomyTier",
     "Disposition",
     "Evaluation",
+    "Gate",
     "ParamConstraint",
     "Policy",
     "PolicyEngine",
