@@ -168,6 +168,21 @@ but need shared state between evaluations; they land together with the audit
 log rather than being bolted onto the stateless engine. Time windows are
 stateless and are already in. *(Landed later the same day — see below.)*
 
+## 2026-07-09 — Advisory evaluation never records
+
+`gatehouse check` and the policy test harness answer "what would happen?".
+They share the gate's exact decision path (`decide()`, a pure function) but
+record nothing: no audit line, no budget consumed. A what-if that consumed
+budgets would corrupt the state it asks about — run `check` three times and
+the real agent's fourth call gets denied for bookings that never happened.
+Only the gate records, because only the gate stands in front of an action
+that may actually execute. `check --audit-log` reads prior usage so limits
+bind realistically, but the log is opened read-only in spirit and in fact.
+
+Corollary for the harness: scenarios in one file run in order against a
+shared in-memory usage tracker, so limit behaviour is testable ("two
+bookings pass, the third is denied") without touching any real state.
+
 ## 2026-07-09 — Limit semantics: what counts, when it resets, what breach means
 
 Limits attach to rules (`limits:` alongside `params:`) and come in two

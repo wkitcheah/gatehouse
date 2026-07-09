@@ -37,6 +37,9 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/waikit/gatehouse"
 
+[project.scripts]
+gatehouse = "gatehouse.cli:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["gatehouse"]
 
