@@ -60,7 +60,11 @@ class AuditRecord(BaseModel):
     latency_ms: float
     approval_outcome: str | None = Field(
         default=None,
-        description="How a held action was resolved, once the approval queue exists.",
+        description="Set on resolution records only: how the held action was resolved.",
+    )
+    approval_request_id: str | None = Field(
+        default=None,
+        description="Correlates the evaluation record and its resolution record.",
     )
 
     @classmethod
@@ -79,6 +83,7 @@ class AuditRecord(BaseModel):
             tier=evaluation.tier,
             session_id=evaluation.session_id,
             limit_contributions=evaluation.limit_contributions,
+            approval_request_id=evaluation.approval_request_id,
             policy_version=evaluation.policy_version,
             policy_digest=evaluation.policy_digest,
             latency_ms=latency_ms,

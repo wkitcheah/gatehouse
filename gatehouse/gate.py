@@ -14,9 +14,11 @@ The decision itself is a pure function, :func:`decide`, so advisory tools
 (``gatehouse check``, the policy test harness) can ask "what would happen?"
 without recording anything. Only the gate records.
 
-Holding a ``require_approval`` action until a human resolves it arrives with
-the approval queue; until then the gate returns the binding disposition and
-the caller enforces it.
+When an approval queue is attached, a ``require_approval`` evaluation is
+held there automatically and the returned evaluation carries the request
+id; :meth:`Gate.await_approval` blocks until a human resolves it or the
+TTL expires. Without a queue the gate still returns the binding
+disposition and the caller enforces it.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 
+from gatehouse.approvals import ApprovalQueue, ApprovalRequest
 from gatehouse.audit import AuditLog, AuditRecord
 from gatehouse.dispositions import Disposition, Evaluation
 from gatehouse.policy import PolicyEngine, UsageView
@@ -128,10 +131,21 @@ class Gate:
     log on startup so a restart never resets an agent's budget.
     """
 
-    def __init__(self, registry: Registry, engine: PolicyEngine, audit_log: AuditLog) -> None:
+    def __init__(
+        self,
+        registry: Registry,
+        engine: PolicyEngine,
+        audit_log: AuditLog,
+        approvals: ApprovalQueue | None = None,
+    ) -> None:
         self.registry = registry
         self.engine = engine
         self.audit_log = audit_log
+        self.approvals = approvals
+        if approvals is not None and approvals.audit_log is None:
+            # Approval resolutions are evidence; a queue attached to a gate
+            # inherits the gate's log rather than resolving silently.
+            approvals.audit_log = audit_log
         self.usage = UsageTracker.replay(audit_log)
 
     def evaluate(
@@ -162,9 +176,26 @@ class Gate:
             usage=self.usage,
             now=now,
         )
+        if evaluation.disposition is Disposition.REQUIRE_APPROVAL and self.approvals is not None:
+            request = self.approvals.create(evaluation, params)
+            evaluation = evaluation.model_copy(update={"approval_request_id": request.id})
         self.usage.record_evaluation(evaluation)
         latency_ms = (perf_counter() - started) * 1000
         self.audit_log.write(
             AuditRecord.from_evaluation(evaluation, params=params, latency_ms=latency_ms)
         )
         return evaluation
+
+    def await_approval(
+        self, evaluation: Evaluation, *, poll_interval: float = 0.2
+    ) -> ApprovalRequest:
+        """Block until the held action is resolved or its TTL expires.
+
+        Returns the resolved request; ``request.approved`` is the only
+        outcome that lets the action proceed.
+        """
+        if self.approvals is None:
+            raise ValueError("this gate has no approval queue attached")
+        if evaluation.approval_request_id is None:
+            raise ValueError("this evaluation was not held for approval")
+        return self.approvals.wait(evaluation.approval_request_id, poll_interval=poll_interval)

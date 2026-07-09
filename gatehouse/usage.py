@@ -43,7 +43,10 @@ class UsageTracker:
         """Rebuild usage from the audit log, so restarts don't reset budgets."""
         tracker = cls()
         for record in log.records():
-            if record.disposition is Disposition.DENY:
+            # Resolution records (approval_outcome set) re-describe an action
+            # the original evaluation record already counted; replaying them
+            # too would double-charge every approved action.
+            if record.disposition is Disposition.DENY or record.approval_outcome is not None:
                 continue
             tracker.record(
                 UsageEvent(

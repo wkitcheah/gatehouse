@@ -81,6 +81,10 @@ class Evaluation(BaseModel):
         default_factory=dict,
         description="Numeric parameter values counted by cumulative limits, for usage accounting.",
     )
+    approval_request_id: str | None = Field(
+        default=None,
+        description="Set when the gate held this action in the approval queue.",
+    )
     policy_version: str | None = None
     policy_digest: str | None = None
     evaluated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
