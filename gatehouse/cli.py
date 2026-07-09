@@ -333,5 +333,63 @@ def deny(request_id: str, queue_path: Path, log_path: Path, by: str, note: str |
     _resolve_from_cli("deny", request_id, queue_path, log_path, by, note)
 
 
+@main.command()
+@click.option(
+    "--policy",
+    "-p",
+    "policy_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Policy YAML the dashboard displays.",
+)
+@click.option(
+    "--registry",
+    "-r",
+    "registry_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Registry YAML for the agents view.",
+)
+@_LOG_OPTION
+@_QUEUE_OPTION
+@click.option(
+    "--tests",
+    "tests_path",
+    type=click.Path(exists=True, path_type=Path),
+    help="Directory of *.test.yaml scenario files for the policies view.",
+)
+@click.option("--host", default="127.0.0.1", show_default=True)
+@click.option("--port", default=8422, show_default=True)
+def ui(
+    policy_path: Path,
+    registry_path: Path,
+    log_path: Path,
+    queue_path: Path,
+    tests_path: Path | None,
+    host: str,
+    port: int,
+) -> None:
+    """Launch the local web dashboard (requires the ui extra)."""
+    try:
+        import uvicorn
+
+        from gatehouse.server import ServerConfig, create_app
+    except ImportError as exc:
+        raise click.ClickException(
+            "the dashboard needs the ui extra: pip install 'gatehouse-ai[ui]'"
+        ) from exc
+    app = create_app(
+        ServerConfig(
+            policy_path=policy_path,
+            registry_path=registry_path,
+            audit_log_path=log_path,
+            approvals_path=queue_path,
+            tests_path=tests_path,
+        )
+    )
+    click.echo(f"Gatehouse dashboard: http://{host}:{port}  (no auth — keep it on localhost)")
+    uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
 if __name__ == "__main__":
     main()
