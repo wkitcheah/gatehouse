@@ -10,6 +10,10 @@
    the outcome. The audit log is a required collaborator, not an option:
    a gate that can be run without evidence will be.
 
+The decision itself is a pure function, :func:`decide`, so advisory tools
+(``gatehouse check``, the policy test harness) can ask "what would happen?"
+without recording anything. Only the gate records.
+
 Holding a ``require_approval`` action until a human resolves it arrives with
 the approval queue; until then the gate returns the binding disposition and
 the caller enforces it.
@@ -23,9 +27,97 @@ from typing import Any
 
 from gatehouse.audit import AuditLog, AuditRecord
 from gatehouse.dispositions import Disposition, Evaluation
-from gatehouse.policy import PolicyEngine
+from gatehouse.policy import PolicyEngine, UsageView
 from gatehouse.registry import Registry
 from gatehouse.usage import UsageTracker
+
+
+def decide(
+    registry: Registry | None,
+    engine: PolicyEngine,
+    agent_id: str,
+    tool: str,
+    params: dict[str, Any] | None = None,
+    *,
+    session_id: str | None = None,
+    usage: UsageView | None = None,
+    now: datetime | None = None,
+) -> Evaluation:
+    """Decide one proposed action without recording anything.
+
+    This is the decision path shared by the :class:`Gate` — which goes on to
+    record usage and write the audit log — and by advisory tools, which must
+    not: a what-if that consumed budgets or wrote audit records would corrupt
+    the very state it is asking about.
+
+    When ``registry`` is None the identity checks are skipped and policy is
+    evaluated without a tier; the gate always supplies a registry.
+    """
+    params = params or {}
+    now = now or datetime.now(UTC)
+
+    if registry is not None:
+        agent = registry.get(agent_id)
+        if agent is None:
+            return _registry_deny(
+                engine,
+                agent_id,
+                tool,
+                reason=f"agent '{agent_id}' is not registered (unregistered agents are denied)",
+                session_id=session_id,
+                now=now,
+            )
+        if not agent.permits(tool):
+            return _registry_deny(
+                engine,
+                agent_id,
+                tool,
+                reason=(
+                    f"the registry does not grant agent '{agent_id}' the tool '{tool}' "
+                    f"(granted: {agent.allowed_tools or 'none'})"
+                ),
+                tier=agent.tier.value,
+                session_id=session_id,
+                now=now,
+            )
+        tier = agent.tier
+    else:
+        tier = None
+
+    return engine.evaluate(
+        agent_id,
+        tool,
+        params,
+        tier=tier,
+        session_id=session_id,
+        usage=usage,
+        now=now,
+    )
+
+
+def _registry_deny(
+    engine: PolicyEngine,
+    agent_id: str,
+    tool: str,
+    *,
+    reason: str,
+    session_id: str | None,
+    now: datetime,
+    tier: str | None = None,
+) -> Evaluation:
+    # Registry denials never reach the policy engine, but the policy in
+    # force is still recorded so the audit trail stays fully attributable.
+    return Evaluation(
+        disposition=Disposition.DENY,
+        reason=reason,
+        agent_id=agent_id,
+        tool=tool,
+        tier=tier,
+        session_id=session_id,
+        policy_version=engine.policy.version,
+        policy_digest=engine.digest,
+        evaluated_at=now,
+    )
 
 
 class Gate:
@@ -59,68 +151,20 @@ class Gate:
         tightens limits, never loosens them.
         """
         params = params or {}
-        now = now or datetime.now(UTC)
         started = perf_counter()
-
-        agent = self.registry.get(agent_id)
-        if agent is None:
-            evaluation = self._registry_deny(
-                agent_id,
-                tool,
-                reason=f"agent '{agent_id}' is not registered (unregistered agents are denied)",
-                session_id=session_id,
-                now=now,
-            )
-        elif not agent.permits(tool):
-            evaluation = self._registry_deny(
-                agent_id,
-                tool,
-                reason=(
-                    f"the registry does not grant agent '{agent_id}' the tool '{tool}' "
-                    f"(granted: {agent.allowed_tools or 'none'})"
-                ),
-                tier=agent.tier.value,
-                session_id=session_id,
-                now=now,
-            )
-        else:
-            evaluation = self.engine.evaluate(
-                agent_id,
-                tool,
-                params,
-                tier=agent.tier,
-                session_id=session_id,
-                usage=self.usage,
-                now=now,
-            )
-
+        evaluation = decide(
+            self.registry,
+            self.engine,
+            agent_id,
+            tool,
+            params,
+            session_id=session_id,
+            usage=self.usage,
+            now=now,
+        )
         self.usage.record_evaluation(evaluation)
         latency_ms = (perf_counter() - started) * 1000
         self.audit_log.write(
             AuditRecord.from_evaluation(evaluation, params=params, latency_ms=latency_ms)
         )
         return evaluation
-
-    def _registry_deny(
-        self,
-        agent_id: str,
-        tool: str,
-        *,
-        reason: str,
-        session_id: str | None,
-        now: datetime,
-        tier: str | None = None,
-    ) -> Evaluation:
-        # Registry denials never reach the policy engine, but the policy in
-        # force is still recorded so the audit trail stays fully attributable.
-        return Evaluation(
-            disposition=Disposition.DENY,
-            reason=reason,
-            agent_id=agent_id,
-            tool=tool,
-            tier=tier,
-            session_id=session_id,
-            policy_version=self.engine.policy.version,
-            policy_digest=self.engine.digest,
-            evaluated_at=now,
-        )
