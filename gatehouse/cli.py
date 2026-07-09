@@ -30,7 +30,7 @@ import gatehouse
 from gatehouse.approvals import ApprovalError, ApprovalQueue, ApprovalRequest
 from gatehouse.audit import AuditLog, AuditRecord
 from gatehouse.dispositions import Disposition, Evaluation
-from gatehouse.gate import decide
+from gatehouse.gate import Gate, decide
 from gatehouse.policy import PolicyEngine
 from gatehouse.registry import Registry
 from gatehouse.testing import SCENARIO_GLOB, discover, run_file
@@ -389,6 +389,69 @@ def ui(
     )
     click.echo(f"Gatehouse dashboard: http://{host}:{port}  (no auth — keep it on localhost)")
     uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
+@main.command(context_settings={"ignore_unknown_options": True})
+@click.option("--agent", "agent_id", required=True, help="Registered agent this proxy acts for.")
+@click.option(
+    "--policy",
+    "-p",
+    "policy_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--registry",
+    "-r",
+    "registry_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@_LOG_OPTION
+@_QUEUE_OPTION
+@click.option(
+    "--session",
+    "session_id",
+    help="Session id for session-scoped limits. Default: one fresh id per proxy run.",
+)
+@click.argument("command", nargs=-1, required=True, type=click.UNPROCESSED)
+def run(
+    agent_id: str,
+    policy_path: Path,
+    registry_path: Path,
+    log_path: Path,
+    queue_path: Path,
+    session_id: str | None,
+    command: tuple[str, ...],
+) -> None:
+    """Serve a gated MCP proxy over stdio.
+
+    COMMAND (everything after --) launches the real MCP server; the agent
+    connects to gatehouse instead and every tool call is gated:
+
+        gatehouse run --agent trip-planner -p policy.yaml -r agents.yaml -- python tools.py
+    """
+    try:
+        from mcp import StdioServerParameters
+
+        from gatehouse.adapters.mcp import run_proxy
+    except ImportError as exc:
+        raise click.ClickException(
+            "the MCP proxy needs the mcp extra: pip install 'gatehouse-ai[mcp]'"
+        ) from exc
+
+    import asyncio
+
+    gate = Gate(
+        Registry.from_file(registry_path),
+        PolicyEngine.from_file(policy_path),
+        AuditLog(log_path),
+        approvals=ApprovalQueue(queue_path),
+    )
+    downstream = StdioServerParameters(command=command[0], args=list(command[1:]))
+    # stdout is the MCP transport; status goes to stderr.
+    click.echo(f"gatehouse: gating '{agent_id}' over {command[0]}", err=True)
+    asyncio.run(run_proxy(gate, agent_id, downstream, session_id=session_id))
 
 
 if __name__ == "__main__":

@@ -66,6 +66,12 @@ python_version = "3.11"
 strict = true
 warn_unreachable = true
 
+# The MCP SDK's server decorators are untyped; keep strictness everywhere else.
+[[tool.mypy.overrides]]
+module = "gatehouse.adapters.mcp"
+disallow_untyped_decorators = false
+disallow_untyped_calls = false
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
