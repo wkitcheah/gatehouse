@@ -1,6 +1,6 @@
 # Gatehouse
 
-[![CI](https://github.com/waikit/gatehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/waikit/gatehouse/actions/workflows/ci.yml)
+[![CI](https://github.com/wkitcheah/gatehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/wkitcheah/gatehouse/actions/workflows/ci.yml)
 
 **A runtime policy gate for AI agents.**
 

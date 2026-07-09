@@ -43,4 +43,4 @@ First release: the complete local gate.
 - **Travel-agent demo** — a scripted agent walking all four dispositions
   through mock MCP tools, with policy tests.
 
-[0.1.0]: https://github.com/waikit/gatehouse/releases/tag/v0.1.0
+[0.1.0]: https://github.com/wkitcheah/gatehouse/releases/tag/v0.1.0

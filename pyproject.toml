@@ -46,7 +46,7 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/waikit/gatehouse"
+Homepage = "https://github.com/wkitcheah/gatehouse"
 
 [project.scripts]
 gatehouse = "gatehouse.cli:main"
