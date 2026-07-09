@@ -8,7 +8,7 @@ complete field reference is [policy-reference.md](policy-reference.md).
 Setup, in an empty directory:
 
 ```bash
-pip install gatehouse-ai        # or: pip install -e . from a checkout
+pip install -e .          # from a checkout (PyPI: gatehouse-ai, once published)
 ```
 
 ## 1. Start from nothing — and notice what nothing means

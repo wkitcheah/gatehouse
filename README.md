@@ -19,11 +19,23 @@ one binding disposition:
 Every evaluation is written to a structured audit log. The default posture is
 **deny by default, explicit allow, every disposition explainable**.
 
-> **Status:** under active development toward v0.1.0. The core gate, CLI, and
-> dashboard below work today; the MCP proxy adapter and the demo agent are in
-> progress. Interfaces may change without notice until v0.1.0.
+> **Status:** v0.1.0 — the complete local gate: engine, registry, audit,
+> approvals, CLI, dashboard, MCP proxy, and a runnable demo. Young software;
+> interfaces may still move between minor versions.
 
-## What exists today
+## The demo in one paragraph
+
+A scripted travel agent books fictional flights through mock MCP tools with
+Gatehouse in between: a permitted search streams into the dashboard as
+`allow`, an over-budget booking comes back `deny` with the exact reason, a
+watchlisted destination proceeds as `allow_with_flag`, and a cancellation
+stops the terminal until you click **Approve** in the dashboard — then it
+completes instantly. Run it yourself:
+[examples/travel-agent](examples/travel-agent/README.md).
+
+<!-- demo recording goes here -->
+
+## Features
 
 - **Policy engine** — declarative YAML rules with agent/tool matching,
   parameter constraints (bounds, allowlists, regex), selection predicates
@@ -55,7 +67,7 @@ Every evaluation is written to a structured audit log. The default posture is
 ## Quickstart
 
 ```bash
-pip install -e ".[ui]"      # from a checkout; PyPI release comes with v0.1.0
+pip install -e ".[ui]"      # from a checkout (PyPI: gatehouse-ai, once published)
 ```
 
 Declare an agent and a policy:
@@ -98,10 +110,19 @@ deny  trip-planner → book_flight
   reason: rule 'book-within-budget': parameter 'price' = 812 exceeds the maximum 500.0
 ```
 
-Gate real calls from Python (the MCP proxy will make this transparent):
+Gate any MCP server without changing the agent or the server — the agent
+connects to Gatehouse instead:
+
+```bash
+pip install "gatehouse-ai[mcp]"
+gatehouse run --agent trip-planner -p policy.yaml -r agents.yaml -- <your MCP server command>
+```
+
+Or gate plain Python calls directly:
 
 ```python
 from gatehouse import ApprovalQueue, AuditLog, Gate, PolicyEngine, Registry
+from gatehouse.adapters import gated
 
 gate = Gate(
     Registry.from_file("agents.yaml"),
@@ -109,9 +130,10 @@ gate = Gate(
     AuditLog("gatehouse-audit.jsonl"),
     approvals=ApprovalQueue("gatehouse-approvals"),
 )
-evaluation = gate.evaluate("trip-planner", "book_flight", {"price": 450}, session_id="journey-1")
-if evaluation.disposition == "require_approval":
-    resolved = gate.await_approval(evaluation)   # blocks until a human decides
+
+@gated(gate, agent="trip-planner")
+def book_flight(price: float, destination: str) -> str:
+    ...   # only runs if the gate says so; refusals raise ActionDeniedError
 ```
 
 Watch it live:
@@ -120,12 +142,27 @@ Watch it live:
 gatehouse ui -p policy.yaml -r agents.yaml    # http://127.0.0.1:8422
 ```
 
-## Design notes
+## Documentation
 
-Every decision that shapes the policy semantics — why tiers are ceilings, why
-a constraint that can't be checked counts as breached, why the audit log
-stores digests, what a "session" is — is recorded with its rationale in
-[`docs/decisions.md`](docs/decisions.md).
+- [Writing policies](docs/writing-policies.md) — the tutorial; every command
+  runs as written.
+- [Policy reference](docs/policy-reference.md) — every field, and the
+  evaluation semantics.
+- [MVCP mapping](docs/mvcp-mapping.md) — how each feature answers the five
+  control-plane questions: identity, authority, visibility, containment,
+  recovery.
+- [Design decisions](docs/decisions.md) — why tiers are ceilings, why an
+  uncheckable constraint is a breach, what a "session" is, and every other
+  choice that shapes the semantics, with rationale.
+
+## Background and attribution
+
+The conceptual grounding is the Agentic Control Plane ("From Prevention to
+Control") and the Minimum Viable Control Plane ("From the Control Gap to
+the Agency Gap"). The four-disposition vocabulary deliberately echoes the
+four outcomes described in the Monetary Authority of Singapore's SAFR
+white paper (July 2026) — convergent framings of the same idea: agent
+actions should resolve to a small, closed set of binding outcomes.
 
 ## Development
 
