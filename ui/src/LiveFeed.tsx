@@ -66,13 +66,16 @@ export function LiveFeed({
   records: AuditRecord[];
   freshIds: Set<string>;
 }) {
+  // Resolution records (approval_outcome set) re-describe an evaluation the
+  // feed already counted; they stay visible in the list but count nothing.
+  const evaluations = records.filter((record) => record.approval_outcome === null);
   const counts = { allow: 0, allow_with_flag: 0, require_approval: 0, deny: 0 };
-  for (const record of records) counts[record.disposition] += 1;
+  for (const record of evaluations) counts[record.disposition] += 1;
 
   return (
     <div>
       <div className="flex gap-3">
-        <StatTile label="evaluations" value={records.length} />
+        <StatTile label="evaluations" value={evaluations.length} />
         <StatTile label="allowed" value={counts.allow} accent={DISPOSITIONS.allow.color} />
         <StatTile label="denied" value={counts.deny} accent={DISPOSITIONS.deny.color} />
         <StatTile
