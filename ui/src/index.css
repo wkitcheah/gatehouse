@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. The four disposition colors are a status palette validated
+ * for the dark surface (lightness band, chroma, CVD separation, contrast).
+ * State is never conveyed by color alone: every badge carries its word.
+ */
+@theme {
+  --color-surface: #121211;
+  --color-panel: #1a1a19;
+  --color-raised: #222220;
+  --color-edge: #2e2e2b;
+  --color-ink: #e7e5e4;
+  --color-ink-muted: #a8a29e;
+  --color-ink-faint: #78716c;
+
+  --color-allow: #059669;
+  --color-deny: #ef4444;
+  --color-held: #d97706;
+  --color-flagged: #0284c7;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+}
+
+@keyframes feed-in {
+  from {
+    background-color: color-mix(in oklab, var(--color-raised) 60%, white 6%);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.feed-enter {
+  animation: feed-in 1.6s ease-out;
+}
