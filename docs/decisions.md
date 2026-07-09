@@ -168,6 +168,32 @@ but need shared state between evaluations; they land together with the audit
 log rather than being bolted onto the stateless engine. Time windows are
 stateless and are already in. *(Landed later the same day — see below.)*
 
+## 2026-07-09 — Approvals: full context in the queue, expiry fails closed
+
+The approval queue is a directory of JSON files, one per held action,
+shared between the agent's process and the approver's; resolution is a file
+rewrite the waiting side picks up by polling. No daemon, no locks beyond
+atomic replace — v0.1 is a local, single-machine tool and pretending
+otherwise would buy complexity, not safety.
+
+Three semantics worth defending:
+
+- **The queue stores full call parameters; the audit log keeps digests.**
+  An approver cannot make a containment decision without seeing what they
+  are approving — "book_flight, price 120, destination SIN" — so the
+  request file carries it all. The queue is short-lived operational state;
+  the log is the permanent record. Different lifetimes, different rules.
+- **Expiry fails closed.** A request nobody resolves inside its TTL
+  becomes `expired`, and expired does not run. Silence is a no. The first
+  process to observe an overdue request marks and audits the expiry, so
+  the pending view never shows a request that can no longer be honoured.
+- **Resolutions are appended, never rewritten.** The evaluation record
+  stays as written; the resolution (approved/denied/expired) is a second
+  audit record carrying `approval_outcome`, the request id for
+  correlation, and time-to-decision as its latency. Usage replay skips
+  resolution records — the original evaluation already counted, and an
+  approved action must not be charged twice.
+
 ## 2026-07-09 — Advisory evaluation never records
 
 `gatehouse check` and the policy test harness answer "what would happen?".

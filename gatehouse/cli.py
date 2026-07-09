@@ -8,10 +8,17 @@ denied, so shell scripts can gate on it.
 ``gatehouse test`` — run policy scenario files (see ``gatehouse.testing``).
 
 ``gatehouse audit tail|stats`` — inspect the audit log.
+
+``gatehouse approvals`` / ``gatehouse approve|deny <id>`` — the human side
+of containment: list held actions and resolve them; the waiting agent
+proceeds (or doesn't) the moment the decision lands.
 """
 
 from __future__ import annotations
 
+import getpass
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +27,7 @@ import yaml
 from pydantic import ValidationError
 
 import gatehouse
+from gatehouse.approvals import ApprovalError, ApprovalQueue, ApprovalRequest
 from gatehouse.audit import AuditLog, AuditRecord
 from gatehouse.dispositions import Disposition, Evaluation
 from gatehouse.gate import decide
@@ -238,6 +246,91 @@ def stats(log_path: Path, as_json: bool) -> None:
         click.echo(f"{heading}:")
         for name, count in sorted(counts.items(), key=lambda item: -item[1]):
             click.echo(f"  {name:<24} {count:>6}")
+
+
+_QUEUE_OPTION = click.option(
+    "--queue",
+    "queue_path",
+    default="gatehouse-approvals",
+    show_default=True,
+    type=click.Path(file_okay=False, path_type=Path),
+    help="Directory holding approval requests.",
+)
+
+
+@main.command()
+@_QUEUE_OPTION
+@_LOG_OPTION
+@click.option("--json", "as_json", is_flag=True, help="One JSON request per line.")
+def approvals(queue_path: Path, log_path: Path, as_json: bool) -> None:
+    """List actions held for approval, oldest first.
+
+    Overdue requests encountered on the way are expired (fail closed) and
+    that expiry is written to the audit log.
+    """
+    queue = ApprovalQueue(queue_path, audit_log=AuditLog(log_path))
+    pending = queue.pending()
+    if not pending:
+        click.echo(f"no pending approvals in {queue_path}")
+        return
+    now = datetime.now(UTC)
+    for request in pending:
+        if as_json:
+            click.echo(request.model_dump_json())
+        else:
+            _print_request(request, now)
+
+
+def _print_request(request: ApprovalRequest, now: datetime) -> None:
+    remaining = max(0, int((request.expires_at - now).total_seconds()))
+    countdown = f"{remaining // 60}m{remaining % 60:02d}s"
+    evaluation = request.evaluation
+    click.echo(
+        f"{click.style(request.id[:12], bold=True)}  expires in {countdown}  "
+        f"{evaluation.agent_id} → {evaluation.tool}"
+    )
+    click.echo(f"    params: {json.dumps(request.params, sort_keys=True)}")
+    click.echo(f"    reason: {evaluation.reason}")
+
+
+def _resolve_from_cli(
+    action: str, request_id: str, queue_path: Path, log_path: Path, by: str, note: str | None
+) -> None:
+    queue = ApprovalQueue(queue_path, audit_log=AuditLog(log_path))
+    try:
+        if action == "approve":
+            request = queue.approve(request_id, by=by, note=note)
+        else:
+            request = queue.deny(request_id, by=by, note=note)
+    except ApprovalError as exc:
+        raise click.ClickException(str(exc)) from exc
+    evaluation = request.evaluation
+    click.echo(
+        f"{request.status.value} {request.id[:12]}: "
+        f"{evaluation.agent_id} → {evaluation.tool} (by {by})"
+    )
+
+
+@main.command()
+@click.argument("request_id")
+@_QUEUE_OPTION
+@_LOG_OPTION
+@click.option("--by", default=getpass.getuser, help="Who is deciding.  [default: current user]")
+@click.option("--note", help="Why — recorded in the audit log.")
+def approve(request_id: str, queue_path: Path, log_path: Path, by: str, note: str | None) -> None:
+    """Approve a held action; the waiting agent proceeds."""
+    _resolve_from_cli("approve", request_id, queue_path, log_path, by, note)
+
+
+@main.command()
+@click.argument("request_id")
+@_QUEUE_OPTION
+@_LOG_OPTION
+@click.option("--by", default=getpass.getuser, help="Who is deciding.  [default: current user]")
+@click.option("--note", help="Why — recorded in the audit log.")
+def deny(request_id: str, queue_path: Path, log_path: Path, by: str, note: str | None) -> None:
+    """Refuse a held action; the waiting agent is blocked."""
+    _resolve_from_cli("deny", request_id, queue_path, log_path, by, note)
 
 
 if __name__ == "__main__":

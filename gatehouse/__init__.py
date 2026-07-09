@@ -5,6 +5,11 @@ it executes, resolving to one binding disposition: allow, deny,
 require_approval, or allow_with_flag.
 """
 
+from gatehouse.approvals import (
+    ApprovalQueue,
+    ApprovalRequest,
+    ApprovalStatus,
+)
 from gatehouse.audit import AuditLog, AuditRecord, AuditStats, digest_params
 from gatehouse.dispositions import Disposition, Evaluation, most_restrictive
 from gatehouse.gate import Gate
@@ -26,6 +31,9 @@ __version__ = "0.1.0.dev0"
 
 __all__ = [
     "AgentSpec",
+    "ApprovalQueue",
+    "ApprovalRequest",
+    "ApprovalStatus",
     "AuditLog",
     "AuditRecord",
     "AuditStats",

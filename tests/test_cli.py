@@ -305,3 +305,101 @@ class TestAuditCommands:
             result = runner.invoke(main, [*command, "--log", str(missing)])
             assert result.exit_code == 0
             assert "no audit records" in result.output
+
+
+class TestApprovalCommands:
+    def hold_one(self, files: dict[str, Path]) -> tuple[Path, Path, str]:
+        from gatehouse.approvals import ApprovalQueue
+
+        audit_path = files["dir"] / "audit.jsonl"
+        queue_path = files["dir"] / "approvals"
+        gate = Gate(
+            Registry.from_file(files["registry"]),
+            PolicyEngine.from_file(files["policy"]),
+            AuditLog(audit_path),
+            approvals=ApprovalQueue(queue_path),
+        )
+        evaluation = gate.evaluate("junior-bot", "book_flight", {"price": 120})
+        assert evaluation.approval_request_id is not None
+        return queue_path, audit_path, evaluation.approval_request_id
+
+    def test_approvals_lists_held_actions(self, runner: CliRunner, files: dict[str, Path]) -> None:
+        queue_path, audit_path, request_id = self.hold_one(files)
+        result = runner.invoke(
+            main, ["approvals", "--queue", str(queue_path), "--log", str(audit_path)]
+        )
+        assert result.exit_code == 0
+        assert request_id[:12] in result.output
+        assert "junior-bot" in result.output
+        assert '"price": 120' in result.output
+
+    def test_approve_resolves_by_prefix_and_audits(
+        self, runner: CliRunner, files: dict[str, Path]
+    ) -> None:
+        queue_path, audit_path, request_id = self.hold_one(files)
+        result = runner.invoke(
+            main,
+            [
+                "approve",
+                request_id[:8],
+                "--queue",
+                str(queue_path),
+                "--log",
+                str(audit_path),
+                "--by",
+                "alice",
+                "--note",
+                "within budget",
+            ],
+        )
+        assert result.exit_code == 0
+        assert "approved" in result.output
+
+        records = list(AuditLog(audit_path).records())
+        assert records[-1].approval_outcome == "approved"
+        assert records[-1].approval_request_id == request_id
+        assert "within budget" in records[-1].reason
+
+        listing = runner.invoke(
+            main, ["approvals", "--queue", str(queue_path), "--log", str(audit_path)]
+        )
+        assert "no pending approvals" in listing.output
+
+    def test_deny_resolves(self, runner: CliRunner, files: dict[str, Path]) -> None:
+        queue_path, audit_path, request_id = self.hold_one(files)
+        result = runner.invoke(
+            main,
+            [
+                "deny",
+                request_id,
+                "--queue",
+                str(queue_path),
+                "--log",
+                str(audit_path),
+                "--by",
+                "alice",
+            ],
+        )
+        assert result.exit_code == 0
+        assert "denied" in result.output
+
+    def test_resolving_unknown_id_fails_cleanly(
+        self, runner: CliRunner, files: dict[str, Path]
+    ) -> None:
+        queue_path, audit_path, _ = self.hold_one(files)
+        result = runner.invoke(
+            main,
+            ["approve", "ffffffff", "--queue", str(queue_path), "--log", str(audit_path)],
+        )
+        assert result.exit_code == 1
+        assert "no approval request matches" in result.output
+
+    def test_double_resolution_fails_cleanly(
+        self, runner: CliRunner, files: dict[str, Path]
+    ) -> None:
+        queue_path, audit_path, request_id = self.hold_one(files)
+        args = ["--queue", str(queue_path), "--log", str(audit_path), "--by", "alice"]
+        assert runner.invoke(main, ["approve", request_id, *args]).exit_code == 0
+        result = runner.invoke(main, ["deny", request_id, *args])
+        assert result.exit_code == 1
+        assert "already approved" in result.output
