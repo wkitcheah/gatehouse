@@ -110,6 +110,57 @@ claimed parameters, but the log itself discloses nothing. The human-readable
 context lives in the reason string, which quotes only the specific values
 policy examined (a breached price, a rejected destination).
 
+## 2026-07-09 — How the gate learns where an action stream begins and ends
+
+Rate and cumulative limits need a boundary to reset against and a memory of
+what happened inside it. The gate only sees a stream of proposed tool calls;
+it cannot know by itself that this `search_flights` call begins a new user
+journey and that the `book_flight` three minutes later belongs to the same
+one. Alternatives considered for learning that boundary:
+
+- **Declared by the caller** — an opaque `session_id` passed on every call.
+  Precise, zero intelligence in the gate, requires plumbing in every
+  integration. **Chosen** as the core mechanism: the session is whatever the
+  integration says it is, and Gatehouse scopes limits to it without
+  pretending to understand it.
+- **Carried by the protocol** — the MCP proxy sees connections, so it can
+  mint a session per connection and retire it on disconnect; trace ids
+  (W3C/OpenTelemetry) or framework run ids can serve the same role. Chosen
+  as the default *source* of the id inside adapters, so integrations get
+  correct sessions with no plumbing. The core API stays id-in, meaning-out.
+- **Inferred by the gate** (idle timeouts, semantic boundaries such as "the
+  destination changed"). Rejected. Idle timeouts are fail-open — a patient
+  agent resets its own budget by waiting out the gap. Semantic inference
+  bakes domain logic into the gate and destroys explainability: "denied,
+  because a heuristic guessed a new session had started" is not a reason
+  string anyone can defend in an audit review. Everything else in Gatehouse
+  gives exact, deterministic reasons; no probabilistic component gets to
+  decide dispositions.
+- **Sessions as first-class gated objects** — `begin_session` with a
+  declared budget and TTL, itself subject to policy; mutating actions
+  outside an open session are denied. The conceptually strongest form of
+  containment (a session becomes a lease on authority) and fail-closed by
+  construction. Deferred to a future release: it expands the API surface
+  and touches the approval queue design. Recorded here so v0.2 starts from
+  this analysis rather than from scratch.
+- **Clock scopes instead of sessions** (per minute/hour/day). Not an
+  alternative but a complement: they need no boundary at all and act as the
+  backstop when session plumbing is missing or adversarial. Included.
+
+On memory: the policy engine stays stateless — it receives a read-only view
+of prior usage and answers as a pure function of policy, call, clock, and
+that view. State lives in the gate. In-memory counters alone would be
+fail-open through the back door (restart the gate, reset your budget), so
+counters are rebuilt from the audit log on startup: the log is already the
+durable record of every evaluation, which makes it the natural memory.
+Observability as evidence, evidence as state. External stores are out of
+scope — core makes no network calls.
+
+One accepted risk, documented rather than hidden: the session id comes from
+the harness, so a malicious *caller* could mint a fresh session per call to
+reset session-scoped budgets. The id is trusted integration code, not agent
+output, and clock-scoped limits still bound the total regardless.
+
 ## 2026-07-09 — Stateful conditions deferred
 
 Rate limits and cumulative per-session limits are part of the policy design
