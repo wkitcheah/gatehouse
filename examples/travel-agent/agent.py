@@ -54,6 +54,14 @@ PROXY = StdioServerParameters(
 )
 
 
+def shown(path: Path) -> str:
+    """Render a path relative to the current directory when possible."""
+    try:
+        return str(path.relative_to(Path.cwd()))
+    except ValueError:
+        return str(path)
+
+
 def narrate(text: str) -> None:
     click.echo(click.style(f"\n▸ {text}", bold=True))
 
@@ -100,15 +108,15 @@ async def main() -> None:
         click.echo("     Approve it in the dashboard's Approvals tab, or:")
         click.echo(
             click.style(
-                f"       gatehouse approve <id> --queue {HERE / 'gatehouse-approvals'} "
-                f"--log {HERE / 'gatehouse-audit.jsonl'}",
+                f"       gatehouse approve <id> --queue {shown(HERE / 'gatehouse-approvals')} "
+                f"--log {shown(HERE / 'gatehouse-audit.jsonl')}",
                 fg="yellow",
             )
         )
         await call(session, "cancel_booking", {"booking_id": "BK-0002"})
 
     click.echo(click.style("\nDone. The full audit trail:", bold=True))
-    click.echo(f"  gatehouse audit tail --log {HERE / 'gatehouse-audit.jsonl'}")
+    click.echo(f"  gatehouse audit tail --log {shown(HERE / 'gatehouse-audit.jsonl')}")
 
 
 if __name__ == "__main__":
