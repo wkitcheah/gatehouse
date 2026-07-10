@@ -449,8 +449,10 @@ def run(
         approvals=ApprovalQueue(queue_path),
     )
     downstream = StdioServerParameters(command=command[0], args=list(command[1:]))
-    # stdout is the MCP transport; status goes to stderr.
-    click.echo(f"gatehouse: gating '{agent_id}' over {command[0]}", err=True)
+    # stdout is the MCP transport; status goes to stderr. Show basenames
+    # only: full paths belong to the machine, not the operator's screen.
+    shown = " ".join(Path(part).name if "/" in part else part for part in command)
+    click.echo(f"gatehouse: gating '{agent_id}' over {shown}", err=True)
     asyncio.run(run_proxy(gate, agent_id, downstream, session_id=session_id))
 
 
