@@ -33,7 +33,7 @@ stops the terminal until you click **Approve** in the dashboard — then it
 completes instantly. Run it yourself:
 [examples/travel-agent](examples/travel-agent/README.md).
 
-<!-- demo recording goes here -->
+![The travel-agent demo: an allowed search, a booking denied with its reason, a flagged destination, and a held cancellation approved from the dashboard — the terminal proceeding the moment the human decides.](docs/demo.gif)
 
 ## Features
 
