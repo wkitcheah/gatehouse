@@ -1,6 +1,7 @@
 # Gatehouse
 
 [![CI](https://github.com/wkitcheah/gatehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/wkitcheah/gatehouse/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/gatehouse-ai)](https://pypi.org/project/gatehouse-ai/)
 
 **A runtime policy gate for AI agents.**
 
@@ -67,7 +68,7 @@ completes instantly. Run it yourself:
 ## Quickstart
 
 ```bash
-pip install -e ".[ui]"      # from a checkout (PyPI: gatehouse-ai, once published)
+pip install "gatehouse-ai[ui]"
 ```
 
 Declare an agent and a policy:
