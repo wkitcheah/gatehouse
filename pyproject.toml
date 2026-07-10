@@ -9,7 +9,7 @@ description = "A runtime policy gate for AI agents: every tool call is evaluated
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Cheah Wai Kit", email = "cheahwk1@gmail.com" }]
+authors = [{ name = "Cheah Wai Kit", email = "wkitcheah@users.noreply.github.com" }]
 keywords = ["ai-agents", "governance", "policy", "guardrails", "audit"]
 classifiers = [
     "Development Status :: 3 - Alpha",
